@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Терапия">
-<link rel="manifest" href="manifest.json?v=tp-8">
+<link rel="manifest" href="manifest.json?v=tp-9">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Терапия</title>
@@ -184,7 +184,7 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
     </div>
   </details>
 
-  <div class="foot"><b>it<i>i</i>van</b><span>· tp-8</span></div>
+  <div class="foot"><b>it<i>i</i>van</b><span>· tp-9</span></div>
   <div class="foot" id="offSt" style="margin-top:-6px"></div>
 </div>
 
@@ -327,7 +327,6 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
         '<div class="under"><span>прошло <strong>'+past+'</strong> дн. · <strong>'+T2.tk[k]+'</strong> из '+T2.tot[k]+' '+m.unit+'</span><span>'+(left>0||inCourse?'осталось <strong>'+left+'</strong> дн.':'готово')+'</span></div></summary><div class="info">'+info+'</div></details>';
     });
     $('course').innerHTML=ch;
-    $('extendCourse').disabled=!KINDS.some(function(k){return courseDays(k)>0&&courseDays(k)>=diff(start,today)});
     $('resetPlan').hidden=JSON.stringify(st.plan)===JSON.stringify(DEF);
   }
 
@@ -367,13 +366,21 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
       ? '<label for="newStart">Начало нового курса<input type="date" id="newStart" required min="'+
         st.start+'" max="'+date+'" value="'+date+'"></label>'+
         '<p class="sub">Проверь схему перед сохранением. Прежний курс уйдёт в историю.</p>'
-      : '<p class="sub">Укажи, на сколько дней продлить последний этап. Доступны препараты без перерыва в расписании.</p>';
-    var day=diff(parse(st.start),today);
+      : '<p class="sub">Выбери действие для каждого препарата и укажи фактическую дату изменения схемы. Можно указать прошедшую дату.</p>';
     KINDS.forEach(function(k){
-      if(mode==='extend'&&(courseDays(k)<day||!courseDays(k)))return;
       html+='<fieldset><legend>'+esc(MED[k].name)+'</legend>';
       if(mode==='extend'){
-        html+='<label>Добавить дней<input type="number" min="0" max="120" value="0" data-extend="'+k+'" required></label>';
+        var last=st.plan[k].filter(function(p){return p.days>0}).pop()||st.plan[k][0]||DEF[k][0];
+        var next=dateAfter(st.start,courseDays(k));
+        html+='<label>Действие<select data-extend="'+k+'">'+
+          '<option value="keep">Оставить как есть</option><option value="stage">Добавить новый этап</option>'+
+          '<option value="stop">Завершить приём</option></select></label>'+
+          '<div id="change-'+k+'" hidden>'+
+          '<label>С какой даты (заменит расписание с этой даты)<input type="date" id="change-date-'+k+'" min="'+st.start+'" max="'+next+'" disabled required></label>'+
+          '<div class="fields" id="change-fields-'+k+'" hidden>'+
+          draftField(k,0,'days','Дней',1,1,120)+
+          draftField(k,0,'times','Раз в день',last.times,1,MED[k].slots(2).length)+
+          (MED[k].qtyLbl?draftField(k,0,'qty',MED[k].qtyLbl,last.qty,1,20):'')+'</div></div>';
       }else{
         st.plan[k].forEach(function(p,i){
           html+='<div class="fields"><span>Этап '+(i+1)+'</span>'+
@@ -385,6 +392,7 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
       html+='</fieldset>';
     });
     $('courseDraft').innerHTML=html;
+    if(mode==='extend')$('courseDraft').querySelectorAll('[data-field]').forEach(function(f){f.disabled=true});
     $('courseMsg').textContent='';
     $('courseForm').hidden=false;
     $('courseForm').querySelector('input,button').focus();
@@ -396,22 +404,49 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
   $('extendCourse').onclick=function(){showCourseForm('extend')};
   $('newCourse').onclick=function(){showCourseForm('new')};
   $('cancelCourse').onclick=function(){$('courseForm').hidden=true};
+  $('courseForm').onchange=function(e){
+    var k=e.target.dataset.extend;
+    if(!k)return;
+    var action=e.target.value;
+    var date=$('change-date-'+k), fields=$('change-fields-'+k);
+    $('change-'+k).hidden=action==='keep';
+    date.disabled=action==='keep';
+    var next=dateAfter(st.start,courseDays(k));
+    date.value=action==='stop'?[iso(today),next].sort()[0]:next;
+    fields.hidden=action!=='stage';
+    fields.querySelectorAll('input').forEach(function(f){f.disabled=fields.hidden});
+  };
+  function phasesBefore(phases,days){
+    var kept=[];
+    phases.forEach(function(phase){
+      var duration=Math.min(phase.days,days);
+      if(duration>0){kept.push({days:duration,times:phase.times,qty:phase.qty});days-=duration;}
+    });
+    return kept;
+  }
   $('courseForm').onsubmit=function(e){
     e.preventDefault();
     refreshDay();
     if(courseMode==='extend'){
-      var additions=Array.from(this.querySelectorAll('[data-extend]')).filter(function(f){return +f.value>0});
-      if(!additions.length){$('courseMsg').textContent='Укажи число дней для продления.';return;}
-      var day=diff(parse(st.start),today);
-      if(additions.some(function(f){return courseDays(f.dataset.extend)<day})){
-        $('courseMsg').textContent='После перерыва начни новый курс.';return;
-      }
-      additions.forEach(function(f){
-        var phases=st.plan[f.dataset.extend];
-        var last=phases.filter(function(p){return p.days>0}).pop();
-        var extra=+f.value;
-        phases.splice(phases.indexOf(last)+1,0,{days:extra,times:last.times,qty:last.qty});
+      var changes=Array.from(this.querySelectorAll('[data-extend]')).filter(function(f){return f.value!=='keep'});
+      if(!changes.length){$('courseMsg').textContent='Выбери действие хотя бы для одного препарата.';return;}
+      var updated=clone(st.plan);
+      changes.forEach(function(f){
+        var k=f.dataset.extend;
+        var start=$('change-date-'+k).value;
+        updated[k]=phasesBefore(st.plan[k],diff(parse(st.start),parse(start)));
+        if(f.value==='stage'){
+          var phase={qty:1};
+          $('change-fields-'+k).querySelectorAll('[data-field]').forEach(function(input){
+            phase[input.dataset.field]=+input.value;
+          });
+          updated[k].push(phase);
+        }
+        if(!updated[k].length){
+          updated[k]=[{days:0,times:DEF[k][0].times,qty:DEF[k][0].qty}];
+        }
       });
+      st.plan=updated;
     }else{
       var start=$('newStart').value;
       if(start<st.start||start>iso(today)){$('courseMsg').textContent='Выбери дату от начала текущего курса до сегодня.';return;}
@@ -475,7 +510,7 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
   $('bf').onchange=function(){if(this.value){st.bf=this.value;save();render();}};
 
   // ===== Релиз: версия, пуш, импорт/экспорт =====
-  var APP_VER='tp-8';
+  var APP_VER='tp-9';
   var API_URL='https://functions.yandexcloud.net/d4elpg9r75i48or6lqpi'; // адрес функции terapiya-push (https://functions.yandexcloud.net/...)
   var VAPID='BEezIUjE8EvUxvOHE81wvW1nWYMDuzEPWDpNZwjrzHFp-P3XoYVa2FJn8Whhtgl5uhsBt4w8HRud9bOpscnBuPM';
   function configured(){return API_URL.indexOf('https://')===0}
