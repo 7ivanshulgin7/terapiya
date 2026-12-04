@@ -1,5 +1,5 @@
 // Терапия — service worker: офлайн-кэш + пуш-уведомления
-const VERSION = 'tp-7';
+const VERSION = 'tp-8';
 const PREFIX = 'terapiya-';
 const CACHE = PREFIX + VERSION;
 const FONTS = PREFIX + 'fonts'; // шрифты Google — отдельный кэш, при обновлении не удаляется

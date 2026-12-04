@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Терапия">
-<link rel="manifest" href="manifest.json?v=tp-7">
+<link rel="manifest" href="manifest.json?v=tp-8">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Терапия</title>
@@ -144,6 +144,24 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
   <div class="card">
     <div class="cardhead"><h2>Курс</h2><button class="link" id="resetPlan" hidden>Вернуть как у врача</button></div>
     <div id="course"></div>
+    <div class="btns">
+      <button class="btn2" id="extendCourse">Продлить курс</button>
+      <button class="btn2" id="newCourse">Новый курс</button>
+    </div>
+    <form class="set" id="courseForm" hidden>
+      <div id="courseDraft"></div>
+      <div class="btns">
+        <button class="btn" type="submit">Сохранить</button>
+        <button class="link" id="cancelCourse" type="button">Отмена</button>
+      </div>
+      <div class="sub" id="courseMsg" role="status"></div>
+    </form>
+  </div>
+  <div class="card">
+    <details>
+      <summary>История курсов</summary>
+      <div id="history"></div>
+    </details>
   </div>
 
   <div class="warn"><b>Аллергопробы во вт, 9:30–12:30.</b> Левоцетиризин в Монтлезире может исказить пробы — уточни у врача, отменять ли его заранее.</div>
@@ -166,7 +184,7 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
     </div>
   </details>
 
-  <div class="foot"><b>it<i>i</i>van</b><span>· tp-7</span></div>
+  <div class="foot"><b>it<i>i</i>van</b><span>· tp-8</span></div>
   <div class="foot" id="offSt" style="margin-top:-6px"></div>
 </div>
 
@@ -182,8 +200,8 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
   };
   function clone(o){return JSON.parse(JSON.stringify(o))}
 
-  var st={start:null,bf:'08:30',done:{},times:{},plan:clone(DEF)};
-  try{var s=JSON.parse(localStorage.getItem(KEY)||'null'); if(s){st.start=s.start||null;st.bf=s.bf||'08:30';st.done=s.done||{};st.times=s.times||{};if(s.plan)st.plan=s.plan;st.uid=s.uid||null;st.push=!!s.push;}}catch(e){}
+  var st={start:null,bf:'08:30',done:{},times:{},plan:clone(DEF),history:[]};
+  try{var s=JSON.parse(localStorage.getItem(KEY)||'null'); if(s){st.start=s.start||null;st.bf=s.bf||'08:30';st.done=s.done||{};st.times=s.times||{};if(s.plan)st.plan=s.plan;st.history=Array.isArray(s.history)?s.history:[];st.uid=s.uid||null;st.push=!!s.push;}}catch(e){}
   function save(){try{localStorage.setItem(KEY,JSON.stringify(st));}catch(e){} if(window.__tpSync)window.__tpSync();}
 
   function pad(n){return (n<10?'0':'')+n}
@@ -309,8 +327,115 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
         '<div class="under"><span>прошло <strong>'+past+'</strong> дн. · <strong>'+T2.tk[k]+'</strong> из '+T2.tot[k]+' '+m.unit+'</span><span>'+(left>0||inCourse?'осталось <strong>'+left+'</strong> дн.':'готово')+'</span></div></summary><div class="info">'+info+'</div></details>';
     });
     $('course').innerHTML=ch;
+    $('extendCourse').disabled=!KINDS.some(function(k){return courseDays(k)>0&&courseDays(k)>=diff(start,today)});
     $('resetPlan').hidden=JSON.stringify(st.plan)===JSON.stringify(DEF);
   }
+
+  function courseSnapshot(){
+    return clone({start:st.start,bf:st.bf,done:st.done,times:st.times,plan:st.plan});
+  }
+  function dateAfter(start,days){
+    var date=parse(start);
+    date.setDate(date.getDate()+days);
+    return iso(date);
+  }
+  function renderHistory(){
+    $('history').innerHTML=st.history.slice().reverse().map(function(course){
+      var medicines=KINDS.map(function(k){
+        var phases=course.plan[k].filter(function(p){return p.days>0});
+        if(!phases.length)return '';
+        return '<p><b>'+esc(MED[k].name)+'</b><br>'+phases.map(function(p,i){
+          return esc(p.days+' дн. · '+p.times+' р/д · '+MED[k].det(p,i));
+        }).join('<br>')+'</p>';
+      }).join('');
+      var log=Object.keys(course.done).sort().map(function(date){
+        var marks=course.done[date];
+        var yes=Object.keys(marks).filter(function(id){return marks[id]===true}).length;
+        return '<div>'+esc(date)+' · принято: '+yes+' · снято отметок: '+(Object.keys(marks).length-yes)+'</div>';
+      }).join('');
+      return '<details class="cd"><summary>'+esc(course.start)+' — '+esc(course.end)+'</summary>'+
+        '<div class="info">'+medicines+'<b>Ручные отметки</b>'+(log||'<div>Нет отметок</div>')+'</div></details>';
+    }).join('')||'<p class="sub">Сохранённых курсов пока нет</p>';
+  }
+
+  var courseMode;
+  function showCourseForm(mode){
+    courseMode=mode;
+    refreshDay();
+    var date=iso(today);
+    var html=mode==='new'
+      ? '<label for="newStart">Начало нового курса<input type="date" id="newStart" required min="'+
+        st.start+'" max="'+date+'" value="'+date+'"></label>'+
+        '<p class="sub">Проверь схему перед сохранением. Прежний курс уйдёт в историю.</p>'
+      : '<p class="sub">Укажи, на сколько дней продлить последний этап. Доступны препараты без перерыва в расписании.</p>';
+    var day=diff(parse(st.start),today);
+    KINDS.forEach(function(k){
+      if(mode==='extend'&&(courseDays(k)<day||!courseDays(k)))return;
+      html+='<fieldset><legend>'+esc(MED[k].name)+'</legend>';
+      if(mode==='extend'){
+        html+='<label>Добавить дней<input type="number" min="0" max="120" value="0" data-extend="'+k+'" required></label>';
+      }else{
+        st.plan[k].forEach(function(p,i){
+          html+='<div class="fields"><span>Этап '+(i+1)+'</span>'+
+            draftField(k,i,'days','Дней (0 — пропустить)',p.days,0,120)+
+            draftField(k,i,'times','Раз в день',p.times,1,MED[k].slots(2).length)+
+            (MED[k].qtyLbl?draftField(k,i,'qty',MED[k].qtyLbl,p.qty,1,20):'')+'</div>';
+        });
+      }
+      html+='</fieldset>';
+    });
+    $('courseDraft').innerHTML=html;
+    $('courseMsg').textContent='';
+    $('courseForm').hidden=false;
+    $('courseForm').querySelector('input,button').focus();
+  }
+  function draftField(k,i,key,label,value,min,max){
+    return '<label>'+esc(label)+'<input type="number" inputmode="numeric" required min="'+min+
+      '" max="'+max+'" value="'+value+'" data-med="'+k+'" data-phase="'+i+'" data-field="'+key+'"></label>';
+  }
+  $('extendCourse').onclick=function(){showCourseForm('extend')};
+  $('newCourse').onclick=function(){showCourseForm('new')};
+  $('cancelCourse').onclick=function(){$('courseForm').hidden=true};
+  $('courseForm').onsubmit=function(e){
+    e.preventDefault();
+    refreshDay();
+    if(courseMode==='extend'){
+      var additions=Array.from(this.querySelectorAll('[data-extend]')).filter(function(f){return +f.value>0});
+      if(!additions.length){$('courseMsg').textContent='Укажи число дней для продления.';return;}
+      var day=diff(parse(st.start),today);
+      if(additions.some(function(f){return courseDays(f.dataset.extend)<day})){
+        $('courseMsg').textContent='После перерыва начни новый курс.';return;
+      }
+      additions.forEach(function(f){
+        var phases=st.plan[f.dataset.extend];
+        var last=phases.filter(function(p){return p.days>0}).pop();
+        var extra=+f.value;
+        phases.splice(phases.indexOf(last)+1,0,{days:extra,times:last.times,qty:last.qty});
+      });
+    }else{
+      var start=$('newStart').value;
+      if(start<st.start||start>iso(today)){$('courseMsg').textContent='Выбери дату от начала текущего курса до сегодня.';return;}
+      var plan=clone(st.plan);
+      this.querySelectorAll('[data-med]').forEach(function(f){
+        plan[f.dataset.med][f.dataset.phase][f.dataset.field]=+f.value;
+      });
+      if(!KINDS.some(function(k){return plan[k].some(function(p){return p.days>0})})){
+        $('courseMsg').textContent='Укажи длительность хотя бы одного этапа.';return;
+      }
+      var old=courseSnapshot();
+      old.end=[start,dateAfter(st.start,maxDays()-1)].sort()[0];
+      st.history.push(old);
+      renderHistory();
+      st.start=start;
+      st.plan=plan;
+      st.done={};
+      $('start').value=start;
+      view=parse(start);
+    }
+    this.hidden=true;
+    save();
+    render();
+  };
 
   $('list').addEventListener('click',function(e){
     var m=e.target.closest('.mv');
@@ -350,7 +475,7 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
   $('bf').onchange=function(){if(this.value){st.bf=this.value;save();render();}};
 
   // ===== Релиз: версия, пуш, импорт/экспорт =====
-  var APP_VER='tp-7';
+  var APP_VER='tp-8';
   var API_URL='https://functions.yandexcloud.net/d4elpg9r75i48or6lqpi'; // адрес функции terapiya-push (https://functions.yandexcloud.net/...)
   var VAPID='BEezIUjE8EvUxvOHE81wvW1nWYMDuzEPWDpNZwjrzHFp-P3XoYVa2FJn8Whhtgl5uhsBt4w8HRud9bOpscnBuPM';
   function configured(){return API_URL.indexOf('https://')===0}
@@ -455,7 +580,8 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
   // Экспорт / импорт
   function dataMsg(t){$('dataMsg').textContent=t}
   $('exp').onclick=function(){
-    var keep={start:st.start,bf:st.bf,done:st.done,times:st.times,plan:st.plan};
+    var keep=courseSnapshot();
+    keep.history=st.history;
     var txt=JSON.stringify({app:'terapiya',format:1,ver:APP_VER,exported:new Date().toISOString(),data:keep},null,1);
     try{var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download='terapiya-'+iso(today)+'.json';document.body.appendChild(a);a.click();a.remove();dataMsg('Файл сохранён в «Загрузки»');}
     catch(e){dataMsg('Не получилось сохранить файл');}
@@ -464,6 +590,8 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
     var o; try{o=JSON.parse(txt)}catch(e){dataMsg('Это не JSON — проверь, что скопировал целиком');return;}
     var d=o&&o.data?o.data:o;
     if(!d||typeof d.start!=='string'||typeof d.done!=='object'){dataMsg('В файле нет данных «Терапии»');return;}
+    st.history=Array.isArray(d.history)?d.history.filter(function(c){return c&&typeof c.start==='string'&&typeof c.end==='string'&&c.done&&c.plan&&KINDS.every(function(k){return Array.isArray(c.plan[k])});}):[];
+    renderHistory();
     st.start=d.start; if(d.bf)st.bf=d.bf; st.done=d.done||{}; st.times=d.times||{}; if(d.plan)st.plan=d.plan;
     save(); $('start').value=st.start; $('bf').value=st.bf; render();
     var n=0; Object.keys(st.done).forEach(function(k){Object.keys(st.done[k]).forEach(function(i){if(st.done[k][i])n++})});
@@ -488,6 +616,7 @@ textarea.box{height:110px;border-radius:10px;border:1px solid var(--line);backgr
   offlineState();
   if('serviceWorker' in navigator)navigator.serviceWorker.ready.then(function(){setTimeout(offlineState,1500)});
   pushUI(); applyPending(); syncSoon();
+  renderHistory();
   render();
   setInterval(function(){var a=document.activeElement;if(!edit&&!(a&&a.tagName==='INPUT'))render()},60000);
 })();
